@@ -1,2 +1,8 @@
-# Final_AI_Go
-Go game repository for Go Game develop
+## To Run 
+    python main.py
+
+## Tests 
+    python test.py
+
+## Download resource
+    pip install pygame numpy PyYAML
