@@ -1,319 +1,511 @@
 import pygame
 import sys
-from src.utils import Stone, get_opposite_stone #
-from src.exceptions import SelfDestructException, KoException, InvalidInputException #
+import threading
+from enum import Enum
+from src.utils import Stone, get_opposite_stone
+from src.exceptions import SelfDestructException, KoException, InvalidInputException
+from src.game import Game
+from src.minimax import Minimax_Al
+
+# --- CẤU HÌNH GIAO DIỆN ---
+class Theme:
+    BG_MAIN = (50, 50, 50)
+    # BG_PANEL sẽ dùng để làm màu nền trong suốt (Màu đen nhạt)
+    BG_PANEL = (30, 30, 40) 
+    BOARD_BG = (220, 190, 140)
+    
+    TEXT_PRIMARY = (240, 240, 240)
+    TEXT_SECONDARY = (200, 200, 200) # Sáng hơn chút để nổi trên nền trong suốt
+    HIGHLIGHT = (255, 215, 0)
+    ERROR = (220, 80, 80)
+    
+    BUTTON_NORMAL = (70, 70, 80)
+    BUTTON_HOVER = (100, 100, 120)
+    BUTTON_SELECTED = (70, 130, 180)
+    BUTTON_TEXT = (255, 255, 255)
+    FONT_NAME = 'Segoe UI'
+
+class GameState(Enum):
+    MENU = 1
+    SETUP = 2
+    PLAYING = 3
+    GAME_OVER = 4
+    AI_THINKING = 5
 
 class PygameUI:
-    def __init__(self, game_logic):
+    def __init__(self, initial_game_config):
         pygame.init()
+        self.default_config = initial_game_config
+        self.game = None
+        self.setup_size = 9
+        self.setup_mode = 'pvp'
+        self.setup_rule = 'japanese'
 
-        # Biến logic
-        self.game = game_logic
-        self.board_size = self.game.board_size
+        self.WINDOW_WIDTH = 1280
+        self.WINDOW_HEIGHT = 720
+        self.screen = pygame.display.set_mode((self.WINDOW_WIDTH, self.WINDOW_HEIGHT))
+        pygame.display.set_caption("AI Go - Final Project")
+
+        self._init_fonts()
+        self.state = GameState.MENU
+        self.images = {}
+
+        bg_path = "assets/background2.png"
+        bg_raw = pygame.image.load(bg_path).convert()
+        self.images['background'] = pygame.transform.scale(bg_raw, (self.WINDOW_WIDTH, self.WINDOW_HEIGHT))
+        
+        pygame.mixer.init()
+        bgm_path = "assets/background_music.mp3"
+        pygame.mixer.music.load(bgm_path)
+        pygame.mixer.music.set_volume(0.4)
+        pygame.mixer.music.play(-1)
+        
+        self.sfx = {}
+        self.sfx['black'] = pygame.mixer.Sound("assets/place_black.mp3") 
+        self.sfx['white'] = pygame.mixer.Sound("assets/place_white.mp3")
+
+        self.sfx['black'].set_volume(0.8)
+        self.sfx['white'].set_volume(0.8)
+
+        self.ai_player = None
+        self.notif_text = ""
+        self.notif_timer = 0
+
+    def _init_fonts(self):
+        try:
+            self.font_title = pygame.font.SysFont(Theme.FONT_NAME, 60, bold=True)
+            self.font_large = pygame.font.SysFont(Theme.FONT_NAME, 32)
+            self.font_normal = pygame.font.SysFont(Theme.FONT_NAME, 24)
+            self.font_small = pygame.font.SysFont(Theme.FONT_NAME, 18)
+        except:
+            self.font_title = pygame.font.SysFont('Arial', 60, bold=True)
+    
+    def _init_game_assets(self):
+        self.BOARD_DRAW_SIZE = 640 
+        self.MARGIN = 35
+        self.game_board_y = (self.WINDOW_HEIGHT - self.BOARD_DRAW_SIZE) // 2
+        self.game_board_x = 100
+        
+        self.info_panel_x = self.game_board_x + self.BOARD_DRAW_SIZE + 20
+        self.INFO_PANEL_WIDTH = 300
+
+        self.CELL_SIZE = (self.BOARD_DRAW_SIZE - 2 * self.MARGIN) / (self.game.board_size - 1)
+
+        try:
+            wood = pygame.transform.scale(pygame.image.load("assets/board.png"), (self.BOARD_DRAW_SIZE, self.BOARD_DRAW_SIZE))
+            self.images['board_bg'] = wood
+            
+            s_size = int(self.CELL_SIZE * 0.95)
+            self.images['black'] = pygame.transform.scale(pygame.image.load("assets/black_test.png"), (s_size, s_size))
+            self.images['white'] = pygame.transform.scale(pygame.image.load("assets/white_test.png"), (s_size, s_size))
+            
+            ui_s = 60
+            self.images['black_ui'] = pygame.transform.scale(self.images['black'], (ui_s, ui_s))
+            self.images['white_ui'] = pygame.transform.scale(self.images['white'], (ui_s, ui_s))
+            self.stone_offset = s_size // 2
+        except Exception as e:
+            print(f"Assets are not loading: {e}")
+
+    def start_game(self):
+        conf = self.default_config.copy()
+        conf['board_size'] = self.setup_size
+        conf['rule'] = self.setup_rule
+        self.game = Game(conf)
         self.turn = Stone.BLACK
         self.last_move = None
+        self.winner_text = ""
+        self.notif_text = ""
+        
+        self._init_game_assets()
+        
+        if self.setup_mode == 'pve':
+            self.ai_player = Minimax_Al(depth=2)
+            self.ai_stone = Stone.WHITE
+        else:
+            self.ai_player = None
 
-        self.INFO_PANEL_WIDTH = 180
-        self.PADDING = 30
+        cx = self.info_panel_x + self.INFO_PANEL_WIDTH // 2
+        base_y = self.WINDOW_HEIGHT - 240
+        
+        self.btn_undo = pygame.Rect(0, 0, 100, 45)
+        self.btn_undo.center = (cx - 60, base_y)
+        
+        self.btn_pass = pygame.Rect(0, 0, 100, 45)
+        self.btn_pass.center = (cx + 60, base_y)
+        
+        self.btn_stop = pygame.Rect(0, 0, 220, 45)
+        self.btn_stop.center = (cx, base_y + 60)
+        
+        self.btn_menu = pygame.Rect(0, 0, 220, 45)
+        self.btn_menu.center = (cx, base_y + 120)
+        
+        self.state = GameState.PLAYING
 
-        # Tính toán kích thước đồ họa cho bàn cờ (giống trước)
-        self.BOARD_AREA_SIZE = 600 # Kích thước mong muốn cho khu vực bàn cờ
-        self.MARGIN = 50
-        self.CELL_SIZE = (self.BOARD_AREA_SIZE - 2 * self.MARGIN) / (self.board_size - 1)
-        actual_grid_size = self.CELL_SIZE * (self.board_size - 1)
-        self.BOARD_DRAW_SIZE = int(actual_grid_size + 2 * self.MARGIN) # Kích thước thực tế phần vẽ bàn cờ
+    def show_notification(self, text):
+        self.notif_text = str(text)
+        self.notif_timer = 90
 
-        # Tính toán kích thước cửa sổ tổng thể
-        self.WINDOW_WIDTH = self.INFO_PANEL_WIDTH + self.BOARD_DRAW_SIZE + self.PADDING * 2 # Panel + Padding + Board
-        self.WINDOW_HEIGHT = self.BOARD_DRAW_SIZE # Chiều cao bằng phần bàn cờ
-
-        # Tính toán vị trí các khu vực
-        self.info_panel_x = self.PADDING
-        self.info_panel_y = 0 # Bắt đầu từ trên cùng
-        self.game_board_x = self.info_panel_x + self.INFO_PANEL_WIDTH + self.PADDING # Vị trí bắt đầu vẽ bàn cờ
-        self.game_board_y = 0 # Bắt đầu từ trên cùng
-
-        self.screen = pygame.display.set_mode((self.WINDOW_WIDTH, self.WINDOW_HEIGHT))
-        pygame.display.set_caption("Go game (Cờ )")
-
-        # Màu sắc
-        self.BLACK = (0, 0, 0)
-        self.WHITE = (255, 255, 255)
-        self.LINE_COLOR = (0, 0, 0)
-        self.STAR_POINT_COLOR = (0, 0, 0)
-        self.BACKGROUND_COLOR = (210, 180, 140)
-        self.PANEL_BG_COLOR = (40, 40, 40)
-        self.TEXT_COLOR = (230, 230, 230)
-        self.BUTTON_COLOR = (80, 80, 80)
-        self.BUTTON_HOVER_COLOR = (110, 110, 110)
-
-        panel_rect_for_init = pygame.Rect(self.info_panel_x, self.info_panel_y, self.INFO_PANEL_WIDTH, self.WINDOW_HEIGHT)
-        button_width = self.INFO_PANEL_WIDTH * 0.7
-        button_height = 40
-        button_x = panel_rect_for_init.centerx - (button_width / 2)
-        button_y = (panel_rect_for_init.bottom - button_height) - 30   
-        self.pass_button_rect = pygame.Rect(button_x, button_y, button_width, button_height)
-        # Tải hình ảnh (như trước)
+    def handle_undo(self):
         try:
-            wood_texture_raw = pygame.image.load("assets/board.png").convert() #
-            # Scale ảnh nền cho vừa khu vực bàn cờ
-            self.background_image = pygame.transform.scale(wood_texture_raw, (self.BOARD_DRAW_SIZE, self.BOARD_DRAW_SIZE))
-
-            # Scale quân cờ gốc (để vẽ lên bàn cờ)
-            stone_size_board = int(self.CELL_SIZE * 0.9)
-            self.black_stone_image_board = pygame.transform.scale(
-                pygame.image.load("assets/black_test.png").convert_alpha(), #
-                (stone_size_board, stone_size_board)
-            )
-            self.white_stone_image_board = pygame.transform.scale(
-                pygame.image.load("assets/white_test.png").convert_alpha(), #
-                (stone_size_board, stone_size_board)
-            )
-            self.stone_offset_board = stone_size_board // 2
-
-            # --- [CẬP NHẬT 2] Scale quân cờ nhỏ hơn cho panel ---
-            stone_size_panel = 40 # Kích thước cố định cho quân cờ trên panel
-            self.black_stone_image_panel = pygame.transform.scale(
-                pygame.image.load("assets/black_test.png").convert_alpha(), #
-                (stone_size_panel, stone_size_panel)
-            )
-            self.white_stone_image_panel = pygame.transform.scale(
-                pygame.image.load("assets/white_test.png").convert_alpha(), #
-                (stone_size_panel, stone_size_panel)
-            )
-
-        except pygame.error as e:
-            print(f"Lỗi tải hình ảnh: {e}")
-            # Xử lý lỗi (như trước)
-            self.background_image = None
-            self.black_stone_image_board = None
-            self.white_stone_image_board = None
-            self.black_stone_image_panel = None
-            self.white_stone_image_panel = None
-
-        self.FONT_NORMAL = pygame.font.SysFont('Arial', 24)
-        self.FONT_SMALL = pygame.font.SysFont('Arial', 20)
-        self.FONT_BUTTON = pygame.font.SysFont('Arial', 22, bold=True)
-
-    def coord_to_pixel(self, y, x):
-        """ Chuyển tọa độ bàn cờ (y, x) sang pixel TRÊN KHU VỰC BÀN CỜ """
-        pixel_x = self.game_board_x + self.MARGIN + x * self.CELL_SIZE
-        pixel_y = self.game_board_y + self.MARGIN + y * self.CELL_SIZE
-        return int(pixel_x), int(pixel_y)
-
-    def pixel_to_coord(self, pixel_x, pixel_y):
-        """ Chuyển pixel màn hình sang tọa độ bàn cờ (y, x) """
-        # Chỉ xử lý click trong khu vực bàn cờ
-        if not (self.game_board_x <= pixel_x < self.game_board_x + self.BOARD_DRAW_SIZE and
-                self.game_board_y <= pixel_y < self.game_board_y + self.BOARD_DRAW_SIZE):
-            return None, None
-
-        # Tính toán tương đối bên trong khu vực bàn cờ
-        relative_x = pixel_x - (self.game_board_x + self.MARGIN)
-        relative_y = pixel_y - (self.game_board_y + self.MARGIN)
-
-        x = round(relative_x / self.CELL_SIZE)
-        y = round(relative_y / self.CELL_SIZE)
-
-        if 0 <= y < self.board_size and 0 <= x < self.board_size:
-            return y, x
-        return None, None
-
-    # --- [CẬP NHẬT 4] Hàm vẽ bảng thông tin ---
-    def draw_info_panel(self):
-        panel_rect = pygame.Rect(self.info_panel_x, self.info_panel_y, self.INFO_PANEL_WIDTH, self.WINDOW_HEIGHT)
-        pygame.draw.rect(self.screen, self.PANEL_BG_COLOR, panel_rect) # Vẽ nền panel
-
-        # --- Hiển thị lượt đi hiện tại ---
-        turn_text = "Turn:"
-        text_surf = self.FONT_NORMAL.render(turn_text, True, self.TEXT_COLOR)
-        text_rect = text_surf.get_rect(centerx=panel_rect.centerx, top=panel_rect.top + 30)
-        self.screen.blit(text_surf, text_rect)
-
-        button_width = self.INFO_PANEL_WIDTH * 0.7
-        button_height = 40
-        button_x = panel_rect.centerx - (button_width / 2)
-        button_y = (panel_rect.bottom - button_height) - 30   
-        self.pass_button_rect = pygame.Rect(button_x, button_y, button_width, button_height)
-
-        # Hiển thị ảnh quân cờ của lượt hiện tại
-        current_stone_image = None
-        if self.turn == Stone.BLACK and self.black_stone_image_panel: #
-            current_stone_image = self.black_stone_image_panel
-        elif self.turn == Stone.WHITE and self.white_stone_image_panel: #
-            current_stone_image = self.white_stone_image_panel
-
-        if current_stone_image:
-            img_rect = current_stone_image.get_rect(centerx=panel_rect.centerx, top=text_rect.bottom + 10)
-            self.screen.blit(current_stone_image, img_rect)
-            current_element_bottom = img_rect.bottom # Lưu lại vị trí dưới cùng đã vẽ
-        else:
-            # Vẽ hình tròn dự phòng nếu ảnh lỗi
-            pygame.draw.circle(self.screen, self.BLACK if self.turn == Stone.BLACK else self.WHITE,
-                               (panel_rect.centerx, text_rect.bottom + 30), 20)
-            current_element_bottom = text_rect.bottom + 50 # Cập nhật vị trí dưới cùng
-
-        # --- Hiển thị nước đi cuối của đối thủ ---
-        if self.last_move is not None:
-            opponent_stone = get_opposite_stone(self.turn) #
-            opponent_name = "Pass" if opponent_stone == Stone.BLACK else "White" #
-            
-            last_move_text = ""
-            if self.last_move == "Pass":
-                last_move_text = f"Player {opponent_name} Pass"
+            if self.setup_mode == 'pve':
+                if len(self.game.history) >= 2:
+                    self.game.undo()
+                    self.game.undo()
+                    self.last_move = "Undo"
+                    self.show_notification("Undoing last round...")
+                else:
+                    self.show_notification("Cannot undo further!")
             else:
-                last_move_text = f"{opponent_name} made a move at: ({self.last_move[0]}, {self.last_move[1]})"
+                if self.game.undo():
+                    self.last_move = "Undo"
+                    self.turn = get_opposite_stone(self.turn)
+                    self.show_notification("Undo successful")
+                else:
+                    self.show_notification("Nothing to undo!")
+        except Exception as e:
+            print(f"Undo Error: {e}")
 
-            last_move_surf = self.FONT_SMALL.render(last_move_text, True, self.TEXT_COLOR)
-            last_move_rect = last_move_surf.get_rect(centerx=panel_rect.centerx, top=current_element_bottom + 40)
-            self.screen.blit(last_move_surf, last_move_rect)
-        mouse_pos = pygame.mouse.get_pos()
-        is_hovering = self.pass_button_rect.collidepoint(mouse_pos)
-        button_color = self.BUTTON_HOVER_COLOR if is_hovering else self.BUTTON_COLOR
-        
-        pygame.draw.rect(self.screen, button_color, self.pass_button_rect, border_radius=5)
-        
-        pass_text_surf = self.FONT_BUTTON.render("Pass", True, self.TEXT_COLOR)
-        pass_text_rect = pass_text_surf.get_rect(center=self.pass_button_rect.center)
-        self.screen.blit(pass_text_surf, pass_text_rect)
+    def handle_stop(self):
+        self.state = GameState.GAME_OVER
+        sc = self.game.get_scores()
+        b_score = sc[Stone.BLACK]
+        w_score = sc[Stone.WHITE]
+        self.winner_text = f"B:{b_score} - W:{w_score}"
 
-    def draw_game_board(self):
-         # --- Vẽ bàn cờ (logic giống trước, nhưng dùng game_board_x/y làm gốc) ---
-        # 1. Vẽ nền
-        if self.background_image:
-            self.screen.blit(self.background_image, (self.game_board_x, self.game_board_y))
+    def run_ai_move(self):
+        move = self.ai_player.get_best_move(self.game, self.ai_stone)
+        self.ai_move_result = move 
+
+    def draw_button(self, rect, text, is_selected=False, hover_color=None, disabled=False):
+        if disabled:
+            # Nút bị khóa vẽ mờ
+            s = pygame.Surface((rect.width, rect.height), pygame.SRCALPHA)
+            s.fill((60, 60, 60, 200)) 
+            self.screen.blit(s, rect.topleft)
+            
+            txt = self.font_normal.render(text, True, (150, 150, 150))
+            self.screen.blit(txt, txt.get_rect(center=rect.center))
+            return False
+
+        pos = pygame.mouse.get_pos()
+        hover = rect.collidepoint(pos)
+        
+        if is_selected: color = Theme.BUTTON_SELECTED
+        elif hover: color = hover_color or Theme.BUTTON_HOVER
+        else: color = Theme.BUTTON_NORMAL
+        
+        pygame.draw.rect(self.screen, color, rect, border_radius=8)
+        if hover:
+            pygame.draw.rect(self.screen, (220, 220, 220), rect, width=2, border_radius=8)
+        
+        txt = self.font_normal.render(text, True, Theme.BUTTON_TEXT)
+        self.screen.blit(txt, txt.get_rect(center=rect.center))
+        return hover and pygame.mouse.get_pressed()[0]
+
+    def draw_text_centered(self, text, font, y, color):
+        s = font.render(text, True, color)
+        s_shadow = font.render(text, True, (0,0,0))
+        self.screen.blit(s_shadow, s_shadow.get_rect(center=(self.WINDOW_WIDTH//2 + 2, y + 2)))
+        self.screen.blit(s, s.get_rect(center=(self.WINDOW_WIDTH//2, y)))
+
+    def draw_menu(self):
+        if 'background' in self.images:
+            self.screen.blit(self.images['background'], (0, 0))
         else:
-            # Vẽ nền màu dự phòng chỉ trong khu vực bàn cờ
-            board_rect = pygame.Rect(self.game_board_x, self.game_board_y, self.BOARD_DRAW_SIZE, self.BOARD_DRAW_SIZE)
-            pygame.draw.rect(self.screen, self.BACKGROUND_COLOR, board_rect)
+            self.screen.fill(Theme.BG_MAIN)
+            
+        self.draw_text_centered("GO GAME", self.font_title, 200, Theme.HIGHLIGHT)
+        r = pygame.Rect(0,0,220,60); r.center = (self.WINDOW_WIDTH//2, 350)
+        if self.draw_button(r, "START GAME"): 
+            self.state = GameState.SETUP
+            pygame.time.wait(200)
 
-        # 2. Vẽ đường kẻ (tọa độ tương đối với game_board_x/y)
-        for i in range(self.board_size):
-            # Tọa độ bắt đầu và kết thúc của đường kẻ trên màn hình
-            start_h_px, start_h_py = self.coord_to_pixel(i, 0) # Ngang: (i, 0) -> (i, 8)
-            end_h_px, end_h_py = self.coord_to_pixel(i, self.board_size - 1)
-            pygame.draw.line(self.screen, self.LINE_COLOR, (start_h_px, start_h_py), (end_h_px, end_h_py))
+        q = pygame.Rect(0,0,220,60); q.center = (self.WINDOW_WIDTH//2, 430)
+        if self.draw_button(q, "QUIT", hover_color=Theme.ERROR): pygame.quit(); sys.exit()
 
-            start_v_px, start_v_py = self.coord_to_pixel(0, i) # Dọc: (0, i) -> (8, i)
-            end_v_px, end_v_py = self.coord_to_pixel(self.board_size - 1, i)
-            pygame.draw.line(self.screen, self.LINE_COLOR, (start_v_px, start_v_py), (end_v_px, end_v_py))
+    def draw_setup(self):
+        if 'background' in self.images:
+            self.screen.blit(self.images['background'], (0, 0))
+            overlay = pygame.Surface((self.WINDOW_WIDTH, self.WINDOW_HEIGHT))
+            overlay.set_alpha(150)
+            overlay.fill((0,0,0))
+            self.screen.blit(overlay, (0,0))
+        else:
+            self.screen.fill(Theme.BG_MAIN)
+            
+        cx = self.WINDOW_WIDTH // 2
+        is_pve = (self.setup_mode == 'pve')
+        if is_pve:
+            self.setup_size = 9
+            self.setup_rule = 'chinese'
 
+        self.draw_text_centered("GAME SETUP", self.font_title, 60, Theme.HIGHLIGHT)
 
-        # 3. Vẽ điểm sao
-        if self.board_size == 9:
-            star_points_indices = [(2, 2), (2, 6), (4, 4), (6, 2), (6, 6)]
-            star_radius = 4
-            for r, c in star_points_indices:
-                pixel_x, pixel_y = self.coord_to_pixel(r, c)
-                pygame.draw.circle(self.screen, self.STAR_POINT_COLOR, (pixel_x, pixel_y), star_radius)
+        # Size
+        self.draw_text_centered("Board Size", self.font_large, 160, Theme.TEXT_SECONDARY)
+        sizes = [9, 13, 19]
+        for i, s in enumerate(sizes):
+            r = pygame.Rect(0, 0, 100, 50)
+            r.center = (cx + (i-1)*120, 220)
+            if self.draw_button(r, f"{s}x{s}", self.setup_size == s, disabled=is_pve):
+                self.setup_size = s
 
-        # 4. Vẽ quân cờ
-        for y in range(self.board_size):
-            for x in range(self.board_size):
-                stone = self.game.board[y, x] #
-                if stone != Stone.EMPTY: #
-                    image_to_draw = None
-                    is_black = (stone == Stone.BLACK) #
+        self.draw_text_centered("Game Mode", self.font_large, 300, Theme.TEXT_SECONDARY)
+        modes = [('Human vs Human', 'pvp'), ('Human vs AI', 'pve')]
+        for i, (label, val) in enumerate(modes):
+            r = pygame.Rect(0, 0, 220, 50)
+            r.center = (cx + (i-0.5)*240, 360)
+            if self.draw_button(r, label, self.setup_mode == val):
+                self.setup_mode = val
 
-                    if is_black and self.black_stone_image_board: #
-                        image_to_draw = self.black_stone_image_board
-                    elif not is_black and self.white_stone_image_board: #
-                        image_to_draw = self.white_stone_image_board
+        self.draw_text_centered("Rules", self.font_large, 440, Theme.TEXT_SECONDARY)
+        rules = [('Japanese', 'japanese'), ('Chinese', 'chinese')]
+        for i, (label, val) in enumerate(rules):
+            r = pygame.Rect(0, 0, 180, 50)
+            r.center = (cx + (i-0.5)*200, 500)
+            if self.draw_button(r, label, self.setup_rule == val, disabled=is_pve):
+                self.setup_rule = val
 
-                    pixel_x, pixel_y = self.coord_to_pixel(y, x)
-                    draw_pos_x = pixel_x - self.stone_offset_board
-                    draw_pos_y = pixel_y - self.stone_offset_board
+        play_btn = pygame.Rect(0, 0, 200, 60)
+        play_btn.center = (cx, 620)
+        hover = play_btn.collidepoint(pygame.mouse.get_pos())
+        color = Theme.HIGHLIGHT if hover else (200, 180, 50)
+        pygame.draw.rect(self.screen, color, play_btn, border_radius=30)
+        t = self.font_large.render("PLAY NOW", True, (40, 40, 40))
+        self.screen.blit(t, t.get_rect(center=play_btn.center))
+        
+        if hover and pygame.mouse.get_pressed()[0]:
+            self.start_game()
+            pygame.time.wait(200)
 
-                    if image_to_draw:
-                         self.screen.blit(image_to_draw, (draw_pos_x, draw_pos_y))
-                    else:
-                        color = self.BLACK if is_black else self.WHITE
-                        pygame.draw.circle(self.screen, color, (pixel_x, pixel_y), int(self.CELL_SIZE * 0.45))
-
-    # --- [CẬP NHẬT 5] Hàm vẽ chính gọi các hàm con ---
-    def draw_game(self):
-        # Vẽ toàn bộ nền cửa sổ (có thể bỏ qua nếu panel và board che hết)
-        self.screen.fill((0, 0, 0)) # Nền đen tổng thể
-
-        # Vẽ bảng thông tin
+    def draw_playing_screen(self):
+        if 'background' in self.images:
+            self.screen.blit(self.images['background'], (0, 0))
+        else:
+            self.screen.fill(Theme.BG_MAIN)
+            
+        self.draw_board_area()
+        
         self.draw_info_panel()
 
-        # Vẽ khu vực bàn cờ
-        self.draw_game_board()
+        self.draw_notification()
 
+    def draw_board_area(self):
+        dest_pos = (self.game_board_x, self.game_board_y)
+        if 'board_bg' in self.images: 
+            self.screen.blit(self.images['board_bg'], dest_pos)
+        else: 
+            r = pygame.Rect(*dest_pos, self.BOARD_DRAW_SIZE, self.BOARD_DRAW_SIZE)
+            pygame.draw.rect(self.screen, Theme.BOARD_BG, r)
+        
+        c = (40,40,40)
+        bs = self.game.board_size
+        for i in range(bs):
+            pygame.draw.line(self.screen, c, self.coord_to_pixel(i,0), self.coord_to_pixel(i,bs-1), 2)
+            pygame.draw.line(self.screen, c, self.coord_to_pixel(0,i), self.coord_to_pixel(bs-1,i), 2)
+            
+        star_points = []
+        if bs == 9: star_points = [(2,2),(2,6),(4,4),(6,2),(6,6)]
+        elif bs == 13: star_points = [(3,3),(3,9),(6,6),(9,3),(9,9)]
+        elif bs == 19: star_points = [(3,3),(3,9),(3,15),(9,3),(9,9),(9,15),(15,3),(15,9),(15,15)]
+        for r, col in star_points: pygame.draw.circle(self.screen, c, self.coord_to_pixel(r,col), 4)
 
-    def handle_mouse_click(self, event):
-        pixel_x, pixel_y = event.pos
-        # --- [CẬP NHẬT] Kiểm tra click nút "Pass" ĐẦU TIÊN ---
-        if self.pass_button_rect.collidepoint((pixel_x, pixel_y)):
-            try:
-                self.game.pass_turn() # Gọi logic "Bỏ lượt"
-                player_name = "Black" if self.turn == Stone.BLACK else "White" #
-                print(f"Player {player_name} pass.")
-                
-                self.last_move = "Pass" # Cập nhật nước đi cuối là "Pass"
-                self.turn = get_opposite_stone(self.turn) # Đổi lượt
-            except Exception as e:
-                print(f"Lỗi khi bỏ lượt: {e}")
-            return
-        y, x = self.pixel_to_coord(pixel_x, pixel_y)
+        for y in range(bs):
+            for x in range(bs):
+                st = self.game.board[y,x]
+                if st != Stone.EMPTY:
+                    pos = self.coord_to_pixel(y,x)
+                    im = self.images.get('black' if st==Stone.BLACK else 'white')
+                    if im: self.screen.blit(im, (pos[0]-self.stone_offset, pos[1]-self.stone_offset))
+                    else: pygame.draw.circle(self.screen, (0,0,0) if st==1 else (255,255,255), pos, 15)
 
-        if (y, x) == (None, None):
-            # Click ra ngoài khu vực bàn cờ hợp lệ
-            return
+        if self.state == GameState.PLAYING:
+            is_human_turn = not (self.setup_mode == 'pve' and self.turn == self.ai_stone)
+            if is_human_turn:
+                m_pos = pygame.mouse.get_pos()
+                yx = self.pixel_to_coord(*m_pos)
+                if yx and self.game.board[yx[0], yx[1]] == Stone.EMPTY:
+                    pos = self.coord_to_pixel(*yx)
+                    k = 'black' if self.turn == Stone.BLACK else 'white'
+                    if k in self.images:
+                        ghost = self.images[k].copy()
+                        ghost.set_alpha(150)
+                        self.screen.blit(ghost, (pos[0]-self.stone_offset, pos[1]-self.stone_offset))
 
-        current_move_coord = (y,x) # Lưu tọa độ click
+        if self.last_move and self.last_move not in ["Pass", "Undo"]:
+            pos = self.coord_to_pixel(*self.last_move)
+            pygame.draw.circle(self.screen, (200, 50, 50), pos, 5)
 
+    def draw_info_panel(self):
+        panel_surf = pygame.Surface((self.INFO_PANEL_WIDTH, 600), pygame.SRCALPHA)
+        panel_surf.fill((*Theme.BG_PANEL, 180)) 
+        
+        panel_y = 60
+        self.screen.blit(panel_surf, (self.info_panel_x, panel_y))
+
+        cx = self.info_panel_x + self.INFO_PANEL_WIDTH // 2
+        cy = panel_y + 40
+
+        if self.state == GameState.AI_THINKING:
+            lbl = self.font_normal.render("AI is thinking...", True, Theme.HIGHLIGHT)
+            self.screen.blit(lbl, lbl.get_rect(center=(cx, cy)))
+        else:
+            lbl = self.font_normal.render("Current Turn", True, Theme.TEXT_SECONDARY)
+            self.screen.blit(lbl, lbl.get_rect(center=(cx, cy)))
+            cy += 50
+            stone_img = self.images.get('black_ui' if self.turn == Stone.BLACK else 'white_ui')
+            if stone_img:
+                r = stone_img.get_rect(center=(cx, cy))
+                pygame.draw.circle(self.screen, Theme.HIGHLIGHT, r.center, 35, 2)
+                self.screen.blit(stone_img, r)
+            cy += 50
+            t_name = "Black" if self.turn == Stone.BLACK else "White"
+            n_s = self.font_large.render(t_name, True, Theme.TEXT_PRIMARY)
+            self.screen.blit(n_s, n_s.get_rect(center=(cx, cy)))
+
+        cy += 60
+        pygame.draw.line(self.screen, (100, 100, 100), (self.info_panel_x + 30, cy), (self.info_panel_x + self.INFO_PANEL_WIDTH - 30, cy), 1)
+        cy += 30
+        msg = "New Game"
+        color = Theme.TEXT_SECONDARY
+        if self.last_move:
+            if self.last_move == "Pass": msg = "Pass"
+            elif self.last_move == "Undo": msg = "Undo"
+            else: msg = f"Move: {self.last_move}"
+            color = Theme.HIGHLIGHT if self.last_move in ["Pass", "Undo"] else Theme.TEXT_PRIMARY
+        info_s = self.font_normal.render(msg, True, color)
+        self.screen.blit(info_s, info_s.get_rect(center=(cx, cy)))
+
+        if self.state == GameState.PLAYING:
+            is_ai_turn = (self.setup_mode == 'pve' and self.turn == self.ai_stone)
+            if not is_ai_turn:
+                if self.draw_button(self.btn_undo, "UNDO"):
+                    self.handle_undo()
+                    pygame.time.wait(200)
+                if self.draw_button(self.btn_pass, "PASS"):
+                    self.handle_pass()
+                    pygame.time.wait(200)
+            
+            if self.draw_button(self.btn_stop, "END GAME", hover_color=Theme.ERROR):
+                self.handle_stop()
+                pygame.time.wait(200)
+
+        elif self.state == GameState.GAME_OVER:
+            cy_over = cy + 80
+            o = self.font_large.render("GAME OVER", True, Theme.ERROR)
+            self.screen.blit(o, o.get_rect(center=(cx, cy_over)))
+            s = self.font_small.render(self.winner_text, True, Theme.TEXT_PRIMARY)
+            self.screen.blit(s, s.get_rect(center=(cx, cy_over + 40)))
+            
+            if self.draw_button(self.btn_menu, "MAIN MENU"):
+                self.state = GameState.MENU
+                self.game = None
+                pygame.time.wait(200)
+
+    def draw_notification(self):
+        if self.notif_timer > 0:
+            self.notif_timer -= 1
+            font = self.font_large
+            text_surf = font.render(self.notif_text, True, (255, 255, 255))
+            
+            # Vẽ ở giữa màn hình
+            bg_rect = text_surf.get_rect(center=(self.WINDOW_WIDTH // 2, self.WINDOW_HEIGHT // 2))
+            bg_rect.inflate_ip(40, 20)
+            
+            s = pygame.Surface((bg_rect.width, bg_rect.height))
+            s.set_alpha(200)
+            s.fill((200, 50, 50))
+            self.screen.blit(s, bg_rect.topleft)
+            self.screen.blit(text_surf, text_surf.get_rect(center=bg_rect.center))
+
+    def coord_to_pixel(self, y, x):
+        px = self.game_board_x + self.MARGIN + x * self.CELL_SIZE
+        py = self.game_board_y + self.MARGIN + y * self.CELL_SIZE
+        return int(px), int(py)
+
+    def pixel_to_coord(self, px, py):
+        if not (self.game_board_x + self.MARGIN < px < self.game_board_x + self.BOARD_DRAW_SIZE - self.MARGIN): return None
+        if not (self.game_board_y + self.MARGIN < py < self.game_board_y + self.BOARD_DRAW_SIZE - self.MARGIN): return None
+        x = round((px - (self.game_board_x + self.MARGIN))/self.CELL_SIZE)
+        y = round((py - (self.game_board_y + self.MARGIN))/self.CELL_SIZE)
+        return y, x
+
+    def handle_pass(self):
+        self.game.pass_turn()
+        self.last_move = "Pass"
+        self.turn = get_opposite_stone(self.turn)
+
+    def handle_click(self, pos):
+        if self.setup_mode == 'pve' and self.turn == self.ai_stone: return
+        yx = self.pixel_to_coord(*pos)
+        if not yx: return
+        y, x = yx
         try:
-            if self.game.board[y, x] != Stone.EMPTY: #
-                 print(f"({y}, {x}) already taken.")
-                 return
+            if self.turn == Stone.BLACK: 
+                self.game.place_black(y, x)
+                if 'black' in self.sfx: self.sfx['black'].play()
+            else: 
+                self.game.place_white(y, x)
+                if 'white' in self.sfx: self.sfx['white'].play()
+                
+            self.last_move = (y, x)
+            self.turn = get_opposite_stone(self.turn)
+        except Exception as e: 
+            self.show_notification(e)
 
-            if self.turn == Stone.BLACK: #
-                self.game.place_black(y, x) #
-            else:
-                self.game.place_white(y, x) #
-
-            # --- [CẬP NHẬT 3] Lưu nước đi thành công ---
-            self.last_move = current_move_coord # Lưu lại tọa độ vừa đi
-
-            # Đổi lượt
-            self.turn = get_opposite_stone(self.turn) #
-            print(f"Placed at {current_move_coord} Successful. {'Black' if self.turn == Stone.BLACK else 'Black'}") #
-
-
-        except (SelfDestructException, KoException, InvalidInputException) as e: #
-            print(f"Invalid move at {current_move_coord}: {e}")
-        except Exception as e:
-            print(f"Unchecked error at {current_move_coord}: {e}")
+    def check_game_over(self):
+        if self.game.is_over():
+            self.state = GameState.GAME_OVER
+            sc = self.game.get_scores()
+            self.winner_text = f"B:{sc[Stone.BLACK]} - W:{sc[Stone.WHITE]}"
+            return True
+        return False
 
     def run(self):
-        # (Giữ nguyên logic vòng lặp game như phiên bản trước)
-        running = True
+        self.state = GameState.MENU 
         clock = pygame.time.Clock()
-
-        while running:
+        ai_thread = None
+        
+        while True:
             for event in pygame.event.get():
-                if event.type == pygame.QUIT:
-                    running = False
-                elif event.type == pygame.MOUSEBUTTONDOWN:
-                    if not self.game.is_over(): #
-                        self.handle_mouse_click(event)
-                    else:
-                        print("Times up!")
+                if event.type == pygame.QUIT: pygame.quit(); sys.exit()
+                if event.type == pygame.MOUSEBUTTONDOWN:
+                    if self.state == GameState.PLAYING:
+                        if not any([self.btn_pass.collidepoint(event.pos), 
+                                   self.btn_undo.collidepoint(event.pos),
+                                   self.btn_stop.collidepoint(event.pos)]):
+                            self.handle_click(event.pos)
 
-            if self.game.is_over(): #
-                running = False # Tạm thời
+            if self.state == GameState.PLAYING:
+                if self.check_game_over(): pass
+                elif self.setup_mode == 'pve' and self.turn == self.ai_stone and not ai_thread:
+                    self.state = GameState.AI_THINKING
+                    self.ai_move_result = None
+                    ai_thread = threading.Thread(target=self.run_ai_move)
+                    ai_thread.start()
 
-            self.draw_game() # Gọi hàm vẽ chính đã được cập nhật
+            if self.state == GameState.AI_THINKING and ai_thread and not ai_thread.is_alive():
+                ai_thread = None
+                move = self.ai_move_result
+                if move:
+                    try:
+                        if self.ai_stone == Stone.BLACK: self.game.place_black(*move)
+                        else: self.game.place_white(*move)
+                        sfx_key = 'black' if self.ai_stone == Stone.BLACK else 'white'
+                        if sfx_key in self.sfx: 
+                            self.sfx[sfx_key].play()
+                        self.last_move = move
+                    except: pass
+                else:
+                    self.game.pass_turn()
+                    self.last_move = "Pass"
+                self.turn = get_opposite_stone(self.turn)
+                self.state = GameState.PLAYING
+                self.check_game_over()
+
+            if self.state == GameState.MENU: self.draw_menu()
+            elif self.state == GameState.SETUP: self.draw_setup()
+            elif self.state in [GameState.PLAYING, GameState.GAME_OVER, GameState.AI_THINKING]: self.draw_playing_screen()
+
             pygame.display.flip()
-            clock.tick(30)
-
-        print("Round finished!")
-        try:
-             scores = self.game.get_scores() #
-             print(f"Final scores: Black {scores[Stone.BLACK]}, White {scores[Stone.WHITE]}") #
-        except Exception as e:
-             print(f"Can't get scores: {e}")
-
-        pygame.quit()
+            clock.tick(60)
