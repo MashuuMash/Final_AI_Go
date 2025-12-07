@@ -15,6 +15,7 @@ class Minimax_Al:
         best_move = None
         self.nodes_visited = 0
         self.pruning_count = 0
+        alpha = float('-inf')
         
         valid_moves = self.get_valid_moves(game)
         
@@ -31,12 +32,14 @@ class Minimax_Al:
                 else:
                     sim_game.place_white(move[0], move[1])
                 
-                score = self.minimax(sim_game, self.depth - 1, float('-inf'), float('inf'), False)
+                score = self.minimax(sim_game, self.depth - 1, alpha, float('inf'), False)
 
                 if score > best_score:
                     best_score = score
                     best_move = move
-                    
+                
+                alpha = max(alpha, score)
+                
             except Exception:
                 continue
         

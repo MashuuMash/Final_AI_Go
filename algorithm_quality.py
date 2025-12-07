@@ -6,15 +6,12 @@ from src.minimax import Minimax_Al
 from src.utils import Stone
 
 def run_health_check():
-    # Setup Game
     config = {'board_size': 9, 'rule': 'chinese', 'enable_self_destruct': False, 'black_stone': 'b', 'white_stone': 'w'}
     game = Game(config)
     
-    # Chúng ta sẽ so sánh L2 và L3 (L1 quá đơn giản, không cắt tỉa nhiều)
     ai_L2 = Minimax_Al(depth=2)
     ai_L3 = Minimax_Al(depth=3) 
     
-    # Data Storage
     moves_idx = []
     pruning_L2, pruning_L3 = [], []
     nps_L2, nps_L3 = [], []
@@ -74,7 +71,7 @@ def plot_health_charts(moves, p2, p3, nps2, nps3):
     ax1.set_title('Alpha-Beta Pruning Efficiency', fontsize=14, fontweight='bold')
     ax1.set_xlabel('Move Number', fontsize=12)
     ax1.set_ylabel('Number of Pruned Branches (Log Scale)', fontsize=12)
-    ax1.set_yscale('log') # Dùng Log vì L3 cắt tỉa gấp ngàn lần L2
+    ax1.set_yscale('log')
     ax1.set_xticks(x)
     ax1.set_xticklabels(moves)
     ax1.grid(True, axis='y', linestyle='--', alpha=0.5)
@@ -89,7 +86,6 @@ def plot_health_charts(moves, p2, p3, nps2, nps3):
     ax2.grid(True, linestyle='--', alpha=0.5)
     ax2.legend()
     
-    # Add annotations
     avg_nps2 = sum(nps2)/len(nps2)
     ax2.axhline(y=avg_nps2, color='#3498db', linestyle=':', label=f'Avg L2: {int(avg_nps2)}')
     
