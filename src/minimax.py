@@ -3,14 +3,19 @@ from src.utils import Stone
 import numpy as np
 
 class Minimax_Al:
-    def __init__(self, depth=1):
+    def __init__(self, depth=2):
         self.depth = depth
         self.my_stone = None
+        self.nodes_visited = 0
+        self.pruning_count = 0
 
     def get_best_move(self, game, current_stone):
         self.my_stone = current_stone
         best_score = float('-inf')
         best_move = None
+        self.nodes_visited = 0
+        self.pruning_count = 0
+        
         valid_moves = self.get_valid_moves(game)
         
         if not valid_moves:
@@ -27,8 +32,6 @@ class Minimax_Al:
                     sim_game.place_white(move[0], move[1])
                 
                 score = self.minimax(sim_game, self.depth - 1, float('-inf'), float('inf'), False)
-                
-                print(f"Move {move} -> Score: {score}")
 
                 if score > best_score:
                     best_score = score
@@ -36,17 +39,19 @@ class Minimax_Al:
                     
             except Exception:
                 continue
-
+        
         return best_move
-
+    
     def minimax(self, game, depth, alpha, beta, is_maximizing):
+        self.nodes_visited += 1
+        
         if depth == 0 or game.is_over():
             return self.heuristic(game)
 
         valid_moves = self.get_valid_moves(game)
         if not valid_moves:
-            return self.heuristic(game)
-
+            return self.heuristic(game)  
+        
         current_turn = self.my_stone if is_maximizing else (1 if self.my_stone == 2 else 2)
 
         if is_maximizing:
@@ -60,8 +65,9 @@ class Minimax_Al:
                     eval = self.minimax(sim_game, depth - 1, alpha, beta, False)
                     max_eval = max(max_eval, eval)
                     alpha = max(alpha, eval)
-                    if beta <= alpha:
-                        break
+                    if beta <= alpha: 
+                        self.pruning_count += 1
+                        break 
                 except: continue
             return max_eval
         else:
@@ -75,8 +81,9 @@ class Minimax_Al:
                     eval = self.minimax(sim_game, depth - 1, alpha, beta, True)
                     min_eval = min(min_eval, eval)
                     beta = min(beta, eval)
-                    if beta <= alpha:
-                        break # Pruning
+                    if beta <= alpha: 
+                        self.pruning_count += 1
+                        break 
                 except: continue
             return min_eval
 

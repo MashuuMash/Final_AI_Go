@@ -7,15 +7,13 @@ from src.exceptions import SelfDestructException, KoException, InvalidInputExcep
 from src.game import Game
 from src.minimax import Minimax_Al
 
-# --- CẤU HÌNH GIAO DIỆN ---
 class Theme:
     BG_MAIN = (50, 50, 50)
-    # BG_PANEL sẽ dùng để làm màu nền trong suốt (Màu đen nhạt)
     BG_PANEL = (30, 30, 40) 
     BOARD_BG = (220, 190, 140)
     
     TEXT_PRIMARY = (240, 240, 240)
-    TEXT_SECONDARY = (200, 200, 200) # Sáng hơn chút để nổi trên nền trong suốt
+    TEXT_SECONDARY = (200, 200, 200)
     HIGHLIGHT = (255, 215, 0)
     ERROR = (220, 80, 80)
     
@@ -39,7 +37,7 @@ class PygameUI:
         self.game = None
         self.setup_size = 9
         self.setup_mode = 'pvp'
-        self.setup_rule = 'japanese'
+        self.setup_rule = ''
 
         self.WINDOW_WIDTH = 1280
         self.WINDOW_HEIGHT = 720
@@ -178,7 +176,6 @@ class PygameUI:
 
     def draw_button(self, rect, text, is_selected=False, hover_color=None, disabled=False):
         if disabled:
-            # Nút bị khóa vẽ mờ
             s = pygame.Surface((rect.width, rect.height), pygame.SRCALPHA)
             s.fill((60, 60, 60, 200)) 
             self.screen.blit(s, rect.topleft)
@@ -251,7 +248,7 @@ class PygameUI:
                 self.setup_size = s
 
         self.draw_text_centered("Game Mode", self.font_large, 300, Theme.TEXT_SECONDARY)
-        modes = [('Human vs Human', 'pvp'), ('Human vs AI', 'pve')]
+        modes = [('Player vs Player', 'pvp'), ('Player vs Bot', 'pve')]
         for i, (label, val) in enumerate(modes):
             r = pygame.Rect(0, 0, 220, 50)
             r.center = (cx + (i-0.5)*240, 360)
@@ -263,7 +260,9 @@ class PygameUI:
         for i, (label, val) in enumerate(rules):
             r = pygame.Rect(0, 0, 180, 50)
             r.center = (cx + (i-0.5)*200, 500)
-            if self.draw_button(r, label, self.setup_rule == val, disabled=is_pve):
+            should_disable = is_pve or (val == 'japanese')
+            
+            if self.draw_button(r, label, self.setup_rule == val, disabled=should_disable):
                 self.setup_rule = val
 
         play_btn = pygame.Rect(0, 0, 200, 60)
@@ -347,7 +346,7 @@ class PygameUI:
         cy = panel_y + 40
 
         if self.state == GameState.AI_THINKING:
-            lbl = self.font_normal.render("AI is thinking...", True, Theme.HIGHLIGHT)
+            lbl = self.font_normal.render("Bot is thinking...", True, Theme.HIGHLIGHT)
             self.screen.blit(lbl, lbl.get_rect(center=(cx, cy)))
         else:
             lbl = self.font_normal.render("Current Turn", True, Theme.TEXT_SECONDARY)
