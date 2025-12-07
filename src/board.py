@@ -43,7 +43,7 @@ class Board(np.ndarray):
     def is_within_bounds(self, y, x):
         return 0 <= y <= self.board_size and 0 <= x <= self.board_size
 
-    def _value_to_render(self, stone):
+    def value_to_render(self, stone):
         s = None
         if stone == Stone.EMPTY:
             s = ' '
@@ -53,7 +53,7 @@ class Board(np.ndarray):
             s = self.white_stone_render
         return f'[{s}]'
 
-    def _render(self):
+    def render(self):
 
         print('\n   ' + '  '.join([self._index_to_label(x) \
                             for x in range(self.board_size)]))
@@ -65,7 +65,7 @@ class Board(np.ndarray):
 
         print('')
 
-    def _index_to_label(self, idx):
+    def index_to_label(self, idx):
         if idx < 10:
             return str(idx)
         return chr(idx - 10 + ord('A'))

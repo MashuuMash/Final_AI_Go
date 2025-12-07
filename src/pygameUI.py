@@ -44,7 +44,7 @@ class PygameUI:
         self.screen = pygame.display.set_mode((self.WINDOW_WIDTH, self.WINDOW_HEIGHT))
         pygame.display.set_caption("AI Go - Final Project")
 
-        self._init_fonts()
+        self.init_fonts()
         self.state = GameState.MENU
         self.images = {}
 
@@ -69,7 +69,7 @@ class PygameUI:
         self.notif_text = ""
         self.notif_timer = 0
 
-    def _init_fonts(self):
+    def init_fonts(self):
         try:
             self.font_title = pygame.font.SysFont(Theme.FONT_NAME, 60, bold=True)
             self.font_large = pygame.font.SysFont(Theme.FONT_NAME, 32)
@@ -78,7 +78,7 @@ class PygameUI:
         except:
             self.font_title = pygame.font.SysFont('Arial', 60, bold=True)
     
-    def _init_game_assets(self):
+    def init_game_assets(self):
         self.BOARD_DRAW_SIZE = 640 
         self.MARGIN = 35
         self.game_board_y = (self.WINDOW_HEIGHT - self.BOARD_DRAW_SIZE) // 2
@@ -218,7 +218,7 @@ class PygameUI:
             pygame.time.wait(200)
 
         q = pygame.Rect(0,0,220,60); q.center = (self.WINDOW_WIDTH//2, 430)
-        if self.draw_button(q, "QUIT", hover_color=Theme.ERROR): pygame.quit(); sys.exit()
+        if self.draw_button(q, "QUIT", hover_color=Theme.ERROR): self.handle_exit_request()
 
     def draw_setup(self):
         if 'background' in self.images:
@@ -508,3 +508,80 @@ class PygameUI:
 
             pygame.display.flip()
             clock.tick(60)
+    
+    def handle_exit_request(self):
+        popup_running = True
+        
+        while popup_running:
+            overlay = pygame.Surface((self.WINDOW_WIDTH, self.WINDOW_HEIGHT))
+            overlay.set_alpha(5)
+            overlay.fill((0, 0, 0))
+            self.screen.blit(overlay, (0, 0))
+            
+            box_width, box_height = 500, 300
+            box_rect = pygame.Rect(0, 0, box_width, box_height)
+            box_rect.center = (self.WINDOW_WIDTH // 2, self.WINDOW_HEIGHT // 2)
+
+            pygame.draw.rect(self.screen, Theme.BG_PANEL, box_rect, border_radius=20)
+
+            pygame.draw.rect(self.screen, Theme.HIGHLIGHT, box_rect, width=3, border_radius=20)
+
+            msg = "Handsome, please don't leave 😭"
+            txt_surf = self.font_large.render(msg, True, Theme.TEXT_PRIMARY)
+            self.screen.blit(txt_surf, txt_surf.get_rect(center=(box_rect.centerx, box_rect.centery - 50)))
+            
+            mx, my = pygame.mouse.get_pos()
+            
+            btn_stay = pygame.Rect(0, 0, 160, 50)
+            btn_stay.center = (box_rect.centerx - 100, box_rect.centery + 60)
+            
+            btn_leave = pygame.Rect(0, 0, 160, 50)
+            btn_leave.center = (box_rect.centerx + 100, box_rect.centery + 60)
+
+            for event in pygame.event.get():
+                if event.type == pygame.QUIT:
+                    pygame.quit(); sys.exit()
+                
+                if event.type == pygame.MOUSEBUTTONDOWN:
+                    if btn_stay.collidepoint((mx, my)):
+                        return
+                    if btn_leave.collidepoint((mx, my)):
+                        self.show_goodbye_screen()
+                        return
+
+            col_stay = Theme.BUTTON_HOVER if btn_stay.collidepoint((mx, my)) else Theme.BUTTON_NORMAL
+            pygame.draw.rect(self.screen, col_stay, btn_stay, border_radius=10)
+            t1 = self.font_normal.render("I won't", True, (255, 255, 255))
+            self.screen.blit(t1, t1.get_rect(center=btn_stay.center))
+
+            col_leave = (200, 50, 50) if btn_leave.collidepoint((mx, my)) else (150, 50, 50)
+            pygame.draw.rect(self.screen, col_leave, btn_leave, border_radius=10)
+            t2 = self.font_normal.render("I will", True, (255, 255, 255))
+            self.screen.blit(t2, t2.get_rect(center=btn_leave.center))
+
+            pygame.display.flip()
+            
+    def show_goodbye_screen(self):
+        self.screen.fill(Theme.BG_MAIN)
+
+        msg1 = "Thank you for playing!"
+        msg2 = "Have a nice dayy! <3"
+        msg3 = "Please tell us if you really like that game :D"
+        
+        t1 = self.font_title.render(msg1, True, Theme.HIGHLIGHT)
+        t2 = self.font_large.render(msg2, True, Theme.TEXT_PRIMARY)
+        t3 = self.font_large.render(msg3, True, Theme.TEXT_PRIMARY)
+        
+        r1 = t1.get_rect(center=(self.WINDOW_WIDTH//2, self.WINDOW_HEIGHT//2 - 40))
+        r2 = t2.get_rect(center=(self.WINDOW_WIDTH//2, self.WINDOW_HEIGHT//2 + 40))
+        r3 = t3.get_rect(center=(self.WINDOW_WIDTH//2, self.WINDOW_HEIGHT//2 + 90))
+
+        self.screen.blit(t1, r1)
+        self.screen.blit(t2, r2)
+        self.screen.blit(t3, r3)
+        
+        pygame.display.flip()
+
+        pygame.time.wait(2000)
+        pygame.quit()
+        sys.exit()

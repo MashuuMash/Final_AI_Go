@@ -84,7 +84,7 @@ class GroupManager(object):
         }
         self._ko = None
 
-    def _get_group(self, y, x):
+    def get_group(self, y, x):
         g = self._group_map[y][x]
         if g is None:
             return g
@@ -93,13 +93,13 @@ class GroupManager(object):
             self._group_map[y][x] = new_g
         return new_g
 
-    def _is_captured(self, group):
+    def is_captured(self, group):
         if group.num_liberties > 0:
             return False
         self._captured_groups.add(group)
         return True
 
-    def _check_ko(self, y, x, captured):
+    def check_ko(self, y, x, captured):
         if len(captured) == 1:
             cy, cx = captured[0]
             captured_group = self._get_group(cy, cx)
@@ -111,7 +111,7 @@ class GroupManager(object):
         else:
             self._ko = None
 
-    def _check_self_destruct(self, y, x, new_group):
+    def check_self_destruct(self, y, x, new_group):
         self_destruct = self._is_captured(new_group)
         if self_destruct:
             new_group.assign_group(None)
